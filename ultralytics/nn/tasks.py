@@ -13,6 +13,7 @@ import torch.nn as nn
 from ultralytics.nn.autobackend import check_class_names
 from ultralytics.nn.modules import (
     AIFI,
+    DINOv3,
     C1,
     C2,
     C2PSA,
@@ -1944,6 +1945,8 @@ def parse_model(d, ch, verbose=True):
             c2 = args[0]
             c1 = ch[f]
             args = [*args[1:]]
+        elif m is DINOv3:
+            c2 = args[3]
         else:
             c2 = ch[f]
 
