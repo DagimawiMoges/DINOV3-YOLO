@@ -1946,7 +1946,7 @@ def parse_model(d, ch, verbose=True):
             c1 = ch[f]
             args = [*args[1:]]
         elif m is DINOv3:
-            c2 = args[3]
+            c2 = args[-1]
         else:
             c2 = ch[f]
 

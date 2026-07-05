@@ -12,7 +12,7 @@ scales: # model compound scaling constants
 # DINOv3 backbone
 backbone:
   # [from, repeats, module, args]
-  - [-1, 1, DINOv3, ['vits', 256, 512, 1024]] # 0: DINOv3 backbone outputs [P3, P4, P5]
+  - [-1, 1, DINOv3, ['facebookresearch/dinov2', 'dinov2_vits14_reg', 256, 512, 1024]] # 0: DINOv3 backbone outputs [P3, P4, P5]
   - [0, 1, Index, [256, 0]]                        # 1: Extract P3 (stride 8)
   - [0, 1, Index, [512, 1]]                        # 2: Extract P4 (stride 16)
   - [0, 1, Index, [1024, 2]]                       # 3: Extract P5 (stride 32)

@@ -22,9 +22,19 @@ def test_dinov3_yolo():
     print("\nInference successful! Verifying output shapes:")
     if isinstance(preds, (list, tuple)):
         for i, pred in enumerate(preds):
-            print(f"Output {i} shape: {pred.shape}")
+            if hasattr(pred, 'shape'):
+                print(f"Output {i} shape: {pred.shape}")
+            elif isinstance(pred, list):
+                print(f"Output {i} is a list of length {len(pred)}")
+            elif isinstance(pred, dict):
+                 print(f"Output {i} is a dict with keys: {pred.keys()}")
+            else:
+                 print(f"Output {i} type: {type(pred)}")
     else:
-        print(f"Final output shape: {preds.shape}")
+        if hasattr(preds, 'shape'):
+            print(f"Final output shape: {preds.shape}")
+        else:
+            print(f"Final output type: {type(preds)}")
 
 if __name__ == "__main__":
     test_dinov3_yolo()

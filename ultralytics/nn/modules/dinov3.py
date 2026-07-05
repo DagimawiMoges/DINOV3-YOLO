@@ -8,12 +8,11 @@ class DINOv3(nn.Module):
     DINOv3 (DINOv2 with registers) backbone for YOLOv8.
     Implements Gram Anchoring and Multi-Scale Spatial Reshaping (P3, P4, P5).
     """
-    def __init__(self, model_name='vit_small', p3_ch=256, p4_ch=512, p5_ch=1024):
+    def __init__(self, repo_name='facebookresearch/dinov2', model_name='dinov2_vits14_reg', p3_ch=256, p4_ch=512, p5_ch=1024):
         super().__init__()
         
-        # Load DINOv2 model with registers
-        dinov2_name = f'dinov2_{model_name}14_reg'
-        self.backbone = torch.hub.load('facebookresearch/dinov2', dinov2_name)
+        # Load DINO model
+        self.backbone = torch.hub.load(repo_name, model_name)
         
         # Freeze weights
         for param in self.backbone.parameters():
@@ -67,6 +66,10 @@ class DINOv3(nn.Module):
         with torch.no_grad():
             features = self.backbone.forward_features(x)
             
+        # Cache for template matching
+        self.last_cls_token = features['x_norm_clstoken']
+        self.last_patch_tokens = features['x_norm_patchtokens']
+            
         # 1. Spatial Reshaping
         # Extract patch tokens
         # x_norm_patchtokens shape: (B, N, D)
@@ -74,6 +77,9 @@ class DINOv3(nn.Module):
         
         # Calculate grid size based on padded shape
         h_patches, w_patches = Hp // self.patch_size, Wp // self.patch_size
+        
+        # Cache grid size for template matching
+        self.mask_dim = (h_patches, w_patches)
         
         # Reshape to 2D grid: (B, D, h_patches, w_patches)
         F_spatial = patch_tokens.reshape(B, h_patches, w_patches, self.embed_dim).permute(0, 3, 1, 2).contiguous()
