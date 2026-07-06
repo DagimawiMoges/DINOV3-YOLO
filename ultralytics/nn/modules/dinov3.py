@@ -17,6 +17,7 @@ class DINOv3(nn.Module):
         # Freeze weights
         for param in self.backbone.parameters():
             param.requires_grad = False
+        self.backbone.eval()
             
         self.embed_dim = self.backbone.embed_dim
         self.patch_size = self.backbone.patch_size
@@ -44,6 +45,12 @@ class DINOv3(nn.Module):
         self.p5_proj = Conv(self.embed_dim, p5_ch, 1)
         self.p5_downsample = Conv(p5_ch, p5_ch, 3, 2, p=1)
 
+    def train(self, mode=True):
+        """Override train to ensure backbone stays in eval mode."""
+        super().train(mode)
+        self.backbone.eval()
+        return self
+
     def forward(self, x):
         B, C, H, W = x.shape
         
@@ -51,13 +58,17 @@ class DINOv3(nn.Module):
         pad_h = (self.patch_size - H % self.patch_size) % self.patch_size
         pad_w = (self.patch_size - W % self.patch_size) % self.patch_size
         if pad_h > 0 or pad_w > 0:
-            x = F.pad(x, (0, pad_w, 0, pad_h))
+            x = F.pad(x, (0, pad_w, 0, pad_h), mode='replicate')
             
         B, C, Hp, Wp = x.shape
         
         # Forward pass through frozen DINOv2
         with torch.no_grad():
             features = self.backbone.forward_features(x)
+            
+        # Debug check for NaN features directly from the backbone
+        if torch.isnan(features['x_norm_patchtokens']).any() or torch.isinf(features['x_norm_patchtokens']).any():
+            print("WARNING: NaN/Inf detected in DINO patch tokens! Check input normalization.")
             
         # Cache for template matching
         self.last_cls_token = features['x_norm_clstoken']
@@ -82,12 +93,13 @@ class DINOv3(nn.Module):
         F_flat = F_spatial.view(B, self.embed_dim, N) # (B, D, N)
         
         # Compute Gram matrix G = (1/N) F F^T -> (B, D, D)
-        G = torch.bmm(F_flat, F_flat.transpose(1, 2)) / N
+        # Cast to float32 to prevent FP16 overflow when summing N items
+        G = torch.bmm(F_flat.float(), F_flat.transpose(1, 2).float()) / N
         
         # MLP Bottleneck
         # G is (B, D, D). Apply MLP over the last dimension D
         alpha_raw = self.gram_mlp(G) # (B, D, 1)
-        alpha = torch.sigmoid(alpha_raw).view(B, self.embed_dim, 1, 1) # (B, D, 1, 1)
+        alpha = torch.sigmoid(alpha_raw).to(F_spatial.dtype).view(B, self.embed_dim, 1, 1) # (B, D, 1, 1)
         
         # Anchor the features
         F_anchored = F_spatial * alpha

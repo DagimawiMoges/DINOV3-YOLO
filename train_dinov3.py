@@ -17,7 +17,7 @@ def main():
         project="DINOv3_Runs",# Save directory for results
         name="train_experiment",
         freeze=["0.backbone"],# Freeze ONLY the DINOv3 backbone (keeps projection layers trainable)
-        amp=False,            # Disable Mixed Precision (prevents FP16 overflow with DINO features)
+        amp=True,             # Re-enabled AMP (FP32 Gram matrix fix prevents overflow)
         lr0=0.001             # Lower learning rate (0.01 default is too high for these features)
     )
     print("\nTraining Complete!")
