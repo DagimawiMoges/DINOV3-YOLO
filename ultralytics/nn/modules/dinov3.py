@@ -31,25 +31,18 @@ class DINOv3(nn.Module):
         )
 
         # 3. Multi-Scale Projection Layers
-        # P3: Stride 8. Needs ConvTranspose2d to upsample from Stride 14 -> Stride 7? 
-        # Actually from stride 14 to stride 8 we use a fractional transpose conv or interpolate.
-        # The user requested: ConvTranspose2d(Conv_1x1(F_anchored, W_P3))
-        # We will use ConvTranspose2d with stride=2 and output_padding to get exact shapes, or just stride=2
-        # Note: 14 / 2 = 7, which is close to 8. We can use fractional or just bilinear interpolate if ConvTranspose2d doesn't fit exactly.
-        # I will use a standard ConvTranspose2d with stride=2, padding=..., but YOLO expects exact shapes.
-        # To be safe with arbitrary input resolutions (like 640x640), YOLO P3 is 80x80. DINO stride 14 is 45x45.
-        # 45 * 2 = 90. To get 80x80, we could interpolate.
-        # But the user formula: P3 = ConvTranspose2d(Conv_1x1(F_anchored))
-        self.p3_proj = nn.Conv2d(self.embed_dim, p3_ch, 1)
-        self.p3_upsample = nn.ConvTranspose2d(p3_ch, p3_ch, kernel_size=2, stride=2)
+        from ultralytics.nn.modules.conv import Conv, ConvTranspose
+        
+        self.p3_proj = Conv(self.embed_dim, p3_ch, 1)
+        self.p3_upsample = ConvTranspose(p3_ch, p3_ch, 2, 2)
         
         # P4: Stride 16
-        self.p4_proj = nn.Conv2d(self.embed_dim, p4_ch, 1)
+        self.p4_proj = Conv(self.embed_dim, p4_ch, 1)
         self.p4_downsample = nn.MaxPool2d(kernel_size=2, stride=2, ceil_mode=True)
         
         # P5: Stride 32
-        self.p5_proj = nn.Conv2d(self.embed_dim, p5_ch, 1)
-        self.p5_downsample = nn.Conv2d(p5_ch, p5_ch, kernel_size=3, stride=2, padding=1)
+        self.p5_proj = Conv(self.embed_dim, p5_ch, 1)
+        self.p5_downsample = Conv(p5_ch, p5_ch, 3, 2, p=1)
 
     def forward(self, x):
         B, C, H, W = x.shape
