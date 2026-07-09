@@ -1677,18 +1677,25 @@ def torch_safe_load(weight, safe_only=None):
                     "Ultralytics model, i.e. 'yolo predict model=yolo26n.pt'"
                 )
             ) from e
-        if safe_only:
-            # Under weights_only loading, do not auto-install a module named by the checkpoint or fall back to a
-            # weights_only=False reload.
-            raise
-        LOGGER.warning(
-            f"{weight} appears to require '{e.name}', which is not in Ultralytics requirements."
-            f"\nAutoInstall will run now for '{e.name}' but this feature will be removed in the future."
-            f"\nRecommend fixes are to train a new model using the latest 'ultralytics' package or to "
-            f"run a command with an official Ultralytics model, i.e. 'yolo predict model=yolo26n.pt'"
-        )
-        check_requirements(e.name)  # install missing module
-        ckpt = torch_load(file, map_location="cpu")
+        elif e.name == "dinov2":
+            import torch
+            LOGGER.info("Auto-loading DINOv2 from torch hub to resolve ModuleNotFoundError...")
+            # Pre-load dinov2 into sys.modules so PyTorch unpickling succeeds
+            torch.hub.load("facebookresearch/dinov2", "dinov2_vits14", pretrained=False)
+            ckpt = _load()
+        else:
+            if safe_only:
+                # Under weights_only loading, do not auto-install a module named by the checkpoint or fall back to a
+                # weights_only=False reload.
+                raise
+            LOGGER.warning(
+                f"{weight} appears to require '{e.name}', which is not in Ultralytics requirements."
+                f"\nAutoInstall will run now for '{e.name}' but this feature will be removed in the future."
+                f"\nRecommend fixes are to train a new model using the latest 'ultralytics' package or to "
+                f"run a command with an official Ultralytics model, i.e. 'yolo predict model=yolo26n.pt'"
+            )
+            check_requirements(e.name)  # install missing module
+            ckpt = torch_load(file, map_location="cpu")
 
     except pickle.UnpicklingError as e:
         # weights_only=True encountered a global outside the allow-list. The default (weights_only=False) path can also
