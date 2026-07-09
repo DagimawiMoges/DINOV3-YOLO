@@ -112,6 +112,10 @@ class DINOv2(nn.Module):
         with torch.autocast(device_type='cuda', enabled=False):
             F_flat32 = F_spatial.float().view(B, self.embed_dim, N)
             G = torch.bmm(F_flat32, F_flat32.transpose(1, 2)) / N
+            
+            # Match the linear layer dtype (which might be FP16 during validation)
+            G = G.to(self.gram_mlp[0].weight.dtype)
+            
             alpha_raw = self.gram_mlp(G)
             alpha = torch.sigmoid(alpha_raw)
 
