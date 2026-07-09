@@ -78,27 +78,40 @@ class DINOv3(nn.Module):
     def forward(self, x):
         B, C, H, W = x.shape
 
-        assert H % 32 == 0 and W % 32 == 0, (
-            f"DINOv3 patch16 backbone requires imgsz divisible by 32 "
-            f"(got {H}x{W}) for exact P3/P4/P5 alignment without resizing."
-        )
+        # Save original dimensions for patch16 emulation
+        H_orig, W_orig = H, W
+
+        # Auto-pad to multiples of 112 (LCM of 14 and 16) to ensure exact scaling 
+        # between patch14 processing and patch16 emulation without sub-pixel shifts.
+        pad_h = (112 - H % 112) % 112
+        pad_w = (112 - W % 112) % 112
+        if pad_h > 0 or pad_w > 0:
+            x = F.pad(x, (0, pad_w, 0, pad_h))
+            _, _, H, W = x.shape
 
         if self.normalize_input:
             x = (x - self.mean) / self.std
 
         # Forward pass through frozen DINOv3
         with torch.no_grad():
-            outputs = self.backbone(pixel_values=x)
-            last_hidden_state = outputs.last_hidden_state  # (B, 1 + R + N, D)
-
-        num_special_tokens = 1 + self.num_register_tokens  # CLS + register tokens
-        patch_tokens = last_hidden_state[:, num_special_tokens:, :]  # (B, N, D)
+            if hasattr(self.backbone, 'forward_features'):
+                # PyTorch Hub format (legacy checkpoint support)
+                features = self.backbone.forward_features(x)
+                patch_tokens = features['x_norm_patchtokens']
+                last_cls_token = features.get('x_norm_clstoken', None)
+            else:
+                # Hugging Face format
+                outputs = self.backbone(pixel_values=x)
+                last_hidden_state = outputs.last_hidden_state  # (B, 1 + R + N, D)
+                num_special_tokens = 1 + self.num_register_tokens  # CLS + register tokens
+                patch_tokens = last_hidden_state[:, num_special_tokens:, :]  # (B, N, D)
+                last_cls_token = last_hidden_state[:, 0, :]
 
         if torch.isnan(patch_tokens).any() or torch.isinf(patch_tokens).any():
             print("WARNING: NaN/Inf detected in DINO patch tokens! "
                   "Check input normalization / corrupt images upstream of DINOv3.")
 
-        self.last_cls_token = last_hidden_state[:, 0, :]
+        self.last_cls_token = last_cls_token
         self.last_patch_tokens = patch_tokens
 
         # Native patch grid — exact, no rounding, since H/W are multiples of 32
@@ -122,8 +135,20 @@ class DINOv3(nn.Module):
         F_anchored = F_spatial * alpha
 
         # Multi-Scale Projections — no interpolation needed, exact strides
-        p3 = self.p3_upsample(self.p3_proj(F_anchored))          # stride 8, exact
-        p4 = self.p4_proj(F_anchored)                             # stride 16, native
-        p5 = self.p5_downsample(self.p5_proj(F_anchored))         # stride 32, exact
+        p3 = self.p3_upsample(self.p3_proj(F_anchored))          # stride 7, exact
+        p4 = self.p4_proj(F_anchored)                             # stride 14, native
+        p5 = self.p5_downsample(self.p5_proj(F_anchored))         # stride 28, exact
+
+        # Fix the big offset: The old checkpoint was trained expecting patch16 strides (8, 16, 32).
+        # We must interpolate the patch14 features to match the patch16 spatial dimensions exactly!
+        # By interpolating the *padded* image sizes (which are multiples of 112), we guarantee perfect alignment.
+        p3 = F.interpolate(p3, size=(H // 8, W // 8), mode='bilinear', align_corners=False)
+        p4 = F.interpolate(p4, size=(H // 16, W // 16), mode='bilinear', align_corners=False)
+        p5 = F.interpolate(p5, size=(H // 32, W // 32), mode='bilinear', align_corners=False)
+
+        # Crop back to the original YOLO expected sizes (since H_orig, W_orig are multiples of 32 from LetterBox)
+        p3 = p3[:, :, :H_orig // 8, :W_orig // 8]
+        p4 = p4[:, :, :H_orig // 16, :W_orig // 16]
+        p5 = p5[:, :, :H_orig // 32, :W_orig // 32]
 
         return [p3, p4, p5]

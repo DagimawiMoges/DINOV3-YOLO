@@ -76,10 +76,12 @@ class DINOv2(nn.Module):
     def forward(self, x):
         B, C, H, W = x.shape
 
-        assert H % 28 == 0 and W % 28 == 0, (
-            f"DINOv2 patch14 backbone requires imgsz divisible by 28 "
-            f"(got {H}x{W}) for exact P3/P4/P5 alignment without resizing."
-        )
+        # Auto-pad to multiples of 28 to ensure exact P3/P4/P5 strides
+        pad_h = (28 - H % 28) % 28
+        pad_w = (28 - W % 28) % 28
+        if pad_h > 0 or pad_w > 0:
+            x = F.pad(x, (0, pad_w, 0, pad_h))
+            _, _, H, W = x.shape
 
         if self.normalize_input:
             x = (x - self.mean) / self.std
