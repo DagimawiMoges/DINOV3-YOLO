@@ -13,6 +13,7 @@ import torch.nn as nn
 from ultralytics.nn.autobackend import check_class_names
 from ultralytics.nn.modules import (
     AIFI,
+    DINOv2,
     DINOv3,
     C1,
     C2,
@@ -404,7 +405,7 @@ class DetectionModel(BaseModel):
         # Build strides
         m = self.model[-1]  # Detect()
         if isinstance(m, Detect):  # includes all Detect subclasses like Segment, Pose, OBB, YOLOEDetect, YOLOESegment
-            s = 256  # 2x min stride
+            s = 224  # Common multiple for 32 (DINOv3) and 28 (DINOv2) stride alignment
             m.inplace = self.inplace
 
             def _forward(x):
@@ -618,7 +619,7 @@ class SemanticSegmentationModel(BaseModel):
         # deepest stride or FPN concats fail on rounding mismatches.
         m = self.model[-1]
         if isinstance(m, SemanticSegment):
-            s = 256
+            s = 224
             self.model.eval()
             m.training = True  # get training output (stride-4)
             min_h = [s]
@@ -1945,8 +1946,8 @@ def parse_model(d, ch, verbose=True):
             c2 = args[0]
             c1 = ch[f]
             args = [*args[1:]]
-        elif m is DINOv3:
-            c2 = args[-1]
+        elif m in frozenset({DINOv2, DINOv3}):
+            c2 = [256, 512, 1024]  # p3, p4, p5 channels
         else:
             c2 = ch[f]
 

@@ -1,10 +1,18 @@
 import torch
 from ultralytics import YOLO
 
-def test_dinov3_yolo():
-    print("Initializing YOLOv8-DINOv3 Model...")
+# Select the model type you want to test: "dinov2" or "dinov3"
+MODEL_TYPE = "dinov3" 
+
+def test_model():
+    print(f"Initializing YOLOv8-{MODEL_TYPE.upper()} Model...")
+    yaml_config = f"yolov8-{MODEL_TYPE}.yaml"
+    
+    # DINOv2 needs multiples of 28. DINOv3 needs multiples of 32.
+    imgsz = 616 if MODEL_TYPE == "dinov2" else 640
+    
     # Initialize the model with the custom YAML configuration
-    model = YOLO("yolov8-dinov3.yaml")
+    model = YOLO(yaml_config)
     
     # Switch to eval mode
     model.model.eval()
@@ -13,7 +21,7 @@ def test_dinov3_yolo():
     model.info(detailed=False)
     
     # Create a dummy tensor (Batch Size, Channels, Height, Width)
-    dummy_input = torch.randn(1, 3, 640, 640)
+    dummy_input = torch.randn(1, 3, imgsz, imgsz)
     
     print(f"\nPassing dummy tensor of shape {dummy_input.shape} through the model...")
     with torch.no_grad():
@@ -37,4 +45,4 @@ def test_dinov3_yolo():
             print(f"Final output type: {type(preds)}")
 
 if __name__ == "__main__":
-    test_dinov3_yolo()
+    test_model()
