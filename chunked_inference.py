@@ -9,15 +9,9 @@ from ultralytics import YOLO
 
 def main():
     # Hardcoded configuration for Google Colab
-    WEIGHTS_PATH = "/content/drive/MyDrive/AI_in_aviation_copied_dataset/DINOV2_Runs/train_experiment-3/weights/best.engine"
+    WEIGHTS_PATH = "/content/drive/MyDrive/AI_in_aviation_copied_dataset/DINOV3_Runs/train_experiment/weights/best.engine"
     SOURCE_VIDEO = "/content/your_video_path.mp4"  # <-- REPLACE THIS with your video path in Colab
     CHUNK_MINUTES = 1.0
-
-    # Pre-load DINOv2 into sys.modules to prevent unpickling errors
-    try:
-        torch.hub.load("facebookresearch/dinov2", "dinov2_vits14_reg", pretrained=False)
-    except Exception:
-        pass
 
     print(f"Loading YOLO model from {WEIGHTS_PATH}...")
     model = YOLO(WEIGHTS_PATH)

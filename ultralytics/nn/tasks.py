@@ -13,7 +13,6 @@ import torch.nn as nn
 from ultralytics.nn.autobackend import check_class_names
 from ultralytics.nn.modules import (
     AIFI,
-    DINOv2,
     DINOv3,
     C1,
     C2,
@@ -405,7 +404,7 @@ class DetectionModel(BaseModel):
         # Build strides
         m = self.model[-1]  # Detect()
         if isinstance(m, Detect):  # includes all Detect subclasses like Segment, Pose, OBB, YOLOEDetect, YOLOESegment
-            s = 224  # Common multiple for 32 (DINOv3) and 28 (DINOv2) stride alignment
+            s = 224  # Common multiple for 32 (DINOv3) stride alignment
             m.inplace = self.inplace
 
             def _forward(x):
@@ -1677,12 +1676,6 @@ def torch_safe_load(weight, safe_only=None):
                     "Ultralytics model, i.e. 'yolo predict model=yolo26n.pt'"
                 )
             ) from e
-        elif e.name == "dinov2":
-            import torch
-            LOGGER.info("Auto-loading DINOv2 from torch hub to resolve ModuleNotFoundError...")
-            # Pre-load dinov2 into sys.modules so PyTorch unpickling succeeds
-            torch.hub.load("facebookresearch/dinov2", "dinov2_vits14", pretrained=False)
-            ckpt = _load()
         else:
             if safe_only:
                 # Under weights_only loading, do not auto-install a module named by the checkpoint or fall back to a
@@ -1953,7 +1946,7 @@ def parse_model(d, ch, verbose=True):
             c2 = args[0]
             c1 = ch[f]
             args = [*args[1:]]
-        elif m in frozenset({DINOv2, DINOv3}):
+        elif m is DINOv3:
             c2 = [256, 512, 1024]  # p3, p4, p5 channels
         else:
             c2 = ch[f]

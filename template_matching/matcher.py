@@ -1,9 +1,9 @@
 """
-Template Matcher — DINOv2 FPN-style multi-scale matching
-=========================================================
-Uses Prakhar's DinoV2Patches backbone (shared with YOLO head).
-FPN pyramid at 3 scales → per-scale cosine similarity heatmaps
-→ max-fused heatmap → bbox extraction with morphological closing.
+Template Matcher — Zero-Shot DINOv3 FPN-style Multi-Scale Matching
+====================================================================
+Uses DINOv3 backbone patch/class tokens (shared with YOLO detection head).
+FPN pyramid at 3 scales -> per-scale cosine similarity heatmaps
+-> max-fused heatmap -> bbox extraction with morphological closing.
 """
 
 import torch
@@ -11,9 +11,11 @@ import torch.nn.functional as F
 import numpy as np
 import cv2
 from torchvision import transforms
-from scipy.ndimage import zoom as nd_zoom, gaussian_filter
+from scipy.ndimage import zoom as nd_zoom
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import List, Optional
+
+from .config import TemplateMatcherConfig
 
 
 # ── Data classes ───────────────────────────────────────────────────────────────
@@ -48,53 +50,58 @@ class ReferenceObject:
 
 class TemplateMatcher:
     """
-    Zero-shot template matching using DINOv2 patch features.
-    Plugs into YoloDino alongside the YOLO detection head.
+    Zero-shot template matching using DINOv3 patch features.
+    Plugs into YOLO-DINOv3 alongside the YOLO detection head.
 
     FPN levels (P3/P4/P5) run at different resolutions and are
-    max-fused into a single heatmap for robust multi-scale detection.
+    fused into a single heatmap for robust multi-scale detection.
     """
 
-    # FPN pyramid will be loaded from config in __init__
-    FPN_LEVELS = []
-
-    def __init__(self, backbone, config: dict):
+    def __init__(self, backbone, config: Optional[TemplateMatcherConfig] = None):
+        if config is None:
+            config = TemplateMatcherConfig()
         self.backbone        = backbone
         self.config          = config
         
-        self.cls_threshold   = config['matching']['cls_threshold']
-        self.min_confidence  = config['matching']['min_confidence']
-        self.threshold_ratio = config['matching']['threshold_ratio']
-        self.noise_floor     = config['matching']['noise_floor']
-        self.fusion          = config['fpn']['fusion_method']
-        self.augment         = config['reference']['augment']
+        self.cls_threshold   = config.cls_threshold
+        self.min_confidence  = config.min_confidence
+        self.threshold_ratio = config.threshold_ratio
+        self.noise_floor     = config.noise_floor
+        self.fusion          = config.fusion_method
+        self.augment         = config.augment
         
         # Load FPN levels from config
-        self.FPN_LEVELS = [(k, v) for k, v in config['fpn']['levels'].items()]
+        self.FPN_LEVELS = list(config.fpn_levels.items())
         
         self.references: List[ReferenceObject] = []
 
-        self.device = next(backbone.parameters()).device
+        try:
+            self.device = next(backbone.parameters()).device
+        except StopIteration:
+            try:
+                self.device = next(backbone.buffers()).device
+            except StopIteration:
+                self.device = torch.device("cpu")
         self.imagenet_mean = (0.485, 0.456, 0.406)
         self.imagenet_std  = (0.229, 0.224, 0.225)
 
     # ── Module 1: Preprocessing ────────────────────────────────────────────────
 
     def _preprocess(self, image: np.ndarray, size: int) -> torch.Tensor:
-        """Resize image preserving aspect ratio, snap to multiple of 14, normalize."""
+        """Resize image preserving aspect ratio, snap to multiple of 16/32, normalize."""
         h, w = image.shape[:2]
         scale = size / max(h, w)
-        new_h = max(14, (int(h * scale) // 14) * 14)
-        new_w = max(14, (int(w * scale) // 14) * 14)
+        # Use multiple of 32 for DINOv3 patch16 alignment
+        new_h = max(32, (int(h * scale) // 32) * 32)
+        new_w = max(32, (int(w * scale) // 32) * 32)
         
         # Use INTER_CUBIC for better feature preservation
         resized = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_CUBIC)
         
         tensor = transforms.ToTensor()(resized)
-        # DinoV2Patches backbone will handle the ImageNet normalization internally
+        # Backbone handles ImageNet normalization internally if normalize_input=True
         
         return tensor.unsqueeze(0).to(self.device)
-
 
     def _augment(self, image: np.ndarray) -> List[np.ndarray]:
         """Augment reference with flips and scale jitter for robustness."""
@@ -106,7 +113,7 @@ class TemplateMatcher:
             cv2.flip(image, 1),   # horizontal flip
             cv2.flip(image, 0),   # vertical flip
         ]
-        for s in self.config['reference']['augment_scales']:
+        for s in self.config.augment_scales:
             scaled = cv2.resize(image, (int(w * s), int(h * s)))
             # center crop back to original size
             sh = min(scaled.shape[0], h)
@@ -122,11 +129,8 @@ class TemplateMatcher:
     @torch.no_grad()
     def _extract(self, image: np.ndarray, size: int):
         """Run backbone at given size. Returns cls (1,C), patches (1,N,C), (gh, gw)."""
-        print(f"Preprocessing image of size {image.shape} to target size {size}")
         tensor = self._preprocess(image, size)
-        print("Running backbone forward...")
         self.backbone(tensor)
-        print("Backbone forward complete!")
         cls     = self.backbone.last_cls_token.clone()    # (1, C)
         patches = self.backbone.last_patch_tokens.clone() # (1, N, C)
         gh, gw  = self.backbone.mask_dim
@@ -157,12 +161,6 @@ class TemplateMatcher:
               f"patch shape: {ref.mean_patches.shape}")
         return object_id
 
-    # ── Module 3: CLS Filter ──────────────────────────────────────────────────
-    
-    # Note: Global CLS filter removed. Comparing a full scene CLS token 
-    # to an isolated template CLS token yields mathematically low similarities 
-    # and causes false negatives. All references are now evaluated.
-
     # ── Module 4: FPN Heatmap ─────────────────────────────────────────────────
 
     @torch.no_grad()
@@ -192,7 +190,7 @@ class TemplateMatcher:
             sim_map = sims.reshape(gh, gw).cpu().numpy()       # (gh, gw)
 
             # upsample to original resolution
-            order = self.config['fpn']['upsample_order']
+            order = self.config.upsample_order
             up = nd_zoom(sim_map, (H_orig / gh, W_orig / gw), order=order)
             level_maps.append(up)
             print(f"  [{name}] size={size} grid={gh}×{gw} "
@@ -204,9 +202,10 @@ class TemplateMatcher:
         elif self.fusion == "mean":
             return stack.mean(axis=0)
         else:  # weighted
-            w = np.array(self.config['fpn']['fusion_weights'])
+            w = np.array(self.config.fusion_weights)
             return (stack * w[:, None, None]).sum(axis=0)
-        # ── Module 5: BBox Extraction ─────────────────────────────────────────────
+
+    # ── Module 5: BBox Extraction ─────────────────────────────────────────────
 
     def _extract_bbox(
         self,
@@ -231,10 +230,10 @@ class TemplateMatcher:
         thresh_8u = np.uint8(thresh_map * 255)
 
         # morphological closing to fill holes
-        shape_str = self.config['matching']['morphology']['kernel_shape']
+        shape_str = self.config.morphology.kernel_shape
         shape_map = {"ellipse": cv2.MORPH_ELLIPSE, "rect": cv2.MORPH_RECT, "cross": cv2.MORPH_CROSS}
         shape = shape_map.get(shape_str, cv2.MORPH_ELLIPSE)
-        k_size = self.config['matching']['morphology']['kernel_size']
+        k_size = self.config.morphology.kernel_size
         kernel = cv2.getStructuringElement(shape, (k_size, k_size))
         closed = cv2.morphologyEx(thresh_8u, cv2.MORPH_CLOSE, kernel)
 
@@ -266,7 +265,7 @@ class TemplateMatcher:
 
     def _nms(self, detections: List[Detection], iou_threshold: float = None) -> List[Detection]:
         if iou_threshold is None:
-            iou_threshold = self.config['matching']['nms_iou_threshold']
+            iou_threshold = self.config.nms_iou_threshold
         if not detections:
             return []
         detections = sorted(detections, key=lambda d: d.confidence, reverse=True)
@@ -300,7 +299,6 @@ class TemplateMatcher:
         if not self.references:
             raise ValueError("No references registered. Call add_reference() first.")
 
-        # Bypass the flawed global CLS filter and evaluate all references
         candidates = self.references
 
         all_detections = []
@@ -367,7 +365,7 @@ class TemplateMatcher:
         plt.tight_layout()
         if save_path:
             plt.savefig(save_path, dpi=150, bbox_inches="tight")
-            print(f"Saved → {save_path}")
+            print(f"Saved -> {save_path}")
         if visualize:
             plt.show()
         plt.close()

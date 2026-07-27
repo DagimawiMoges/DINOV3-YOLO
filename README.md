@@ -1,13 +1,13 @@
-# DINOVx Detection and Matching
+# YOLOv8-DINOv3 Aerial Detection & Template Matching
 
-This repository integrates Meta's DINOv2 and DINOv3 foundation models into the YOLOv8 architecture as robust feature extraction backbones. It is primarily designed for high-resolution aerial object detection, seamless template matching, and long-duration video processing using chunked inference.
+This repository integrates Meta's **DINOv3** foundation model into the YOLOv8 architecture as a robust feature extraction backbone. It is designed for high-resolution aerial object detection, zero-shot multi-scale template matching, and long-duration video processing using chunked inference.
 
 ## Features
 
-- **Switchable Backbones**: Easily toggle between YOLOv8, DINOv2, and DINOv3 backbones via customized YAML configurations (`yolov8-dinov2.yaml`, `yolov8-dinov3.yaml`).
-- **Template Matching Pipeline**: Robust template matching incorporating background removal (`rembg`) for reliable feature tracking and matching across diverse conditions.
-- **Chunked Inference for Aerial Video**: Memory-optimized `chunked_inference.py` designed to process long-duration, high-resolution aerial videos without Out-Of-Memory (OOM) errors.
-- **Cross-Framework Optimization**: Tooling and scripts prepared for accelerating models via TensorRT for efficient edge deployment.
+- **DINOv3 Backbone Integration**: Leverages Meta's DINOv3 Vision Transformer (`facebook/dinov3-vits16-pretrain-lvd1689m`) with Gram Anchoring and multi-scale feature projections ($P_3, P_4, P_5$) directly inside Ultralytics YOLOv8 (`yolov8-dinov3.yaml`).
+- **Native Ultralytics Interface**: Object detection and tracking inference rely purely on native Ultralytics workflows and CLI commands without legacy Torch Hub workarounds or wrapper clutter.
+- **Standalone Template Matching (`template_matching/`)**: Zero-shot multi-scale FPN template matching modularized into a dedicated Python package with native dataclass configuration (`TemplateMatcherConfig`), removing custom YAML configuration files.
+- **Memory-Optimized Video Processing**: Includes `chunked_inference.py` to process multi-minute/hour 4K aerial videos without CUDA Out-Of-Memory (OOM) errors.
 
 ## Installation
 
@@ -16,56 +16,58 @@ This repository integrates Meta's DINOv2 and DINOv3 foundation models into the Y
 git clone https://github.com/DagimawiMoges/DINOVx_Detection_and_matching.git
 cd DINOVx_Detection_and_matching
 
-# Install the required dependencies
+# Install in editable mode
 pip install -e .
-# Alternatively, if a requirements.txt is used:
-# pip install -r requirements.txt
 ```
-
-*(Note: Ensure you have PyTorch installed with appropriate CUDA support for your hardware for optimal performance).*
 
 ## Usage
 
+### Object Detection & Tracking (Native Ultralytics)
+
+You can run detection and tracking directly using native Ultralytics commands:
+
+```bash
+# CLI Inference
+yolo predict model=yolov8-dinov3.yaml source=your_video.mp4 imgsz=640
+
+# CLI Tracking
+yolo track model=yolov8-dinov3.yaml source=your_video.mp4 tracker=botsort.yaml imgsz=640
+```
+
+Or via Python using our simplified scripts:
+```bash
+# Standard prediction
+python predict.py --source your_image_or_video.mp4
+
+# Memory-efficient chunked inference for large aerial videos
+python chunked_inference.py
+
+# Competition unified inference (Tracking + Ego-Motion + Landing Check)
+python tekno_inference.py --source your_video.mp4
+```
+
 ### Training
-To train the model using a DINO-backed architecture, use the `train.py` script:
+To train YOLOv8 with the DINOv3 backbone:
 ```bash
 python train.py
 ```
 
-### Inference
-For standard image or video prediction:
-```bash
-python predict.py
-```
-
-For memory-efficient chunked video inference on large files:
-```bash
-python chunked_inference.py
-```
-
-### Template Matching
-To run the template matching module and evaluate similarities:
+### Standalone Template Matching
+Run target verification using the new `template_matching` package (configured via Python dataclasses):
 ```bash
 python run_template_matching.py
+```
+For a quick demonstration on synthetic tensors:
+```bash
+python demo_template_matching.py
 ```
 
 ## Acknowledgements & Citations
 
-This work builds upon several incredible open-source projects and research papers. We would like to explicitly thank and cite:
-
-### Meta DINOv2
-- **DINOv2: Learning Robust Visual Features without Supervision**
-  Oquab, M., Darcet, T., Moutakanni, T., Vo, H., Szafraniec, M., Khalidov, V., Fernandez, P., Haziza, D., Massa, F., El-Nouby, A., Howes, R., Huang, P. Y., Xu, H., Sharma, V., Li, S. W., ... & Bojanowski, P. (2023). 
-  [arXiv:2304.07193](https://arxiv.org/abs/2304.07193)
-
-### Meta Vision Transformers (DINOv3 Architecture Base)
-- **Vision Transformers and DINO Frameworks** 
-  *(Meta AI Research)*. Incorporates architectural improvements built upon the foundations of DINOv1 and DINOv2 self-supervised learning approaches.
+### Meta Vision Transformers (DINOv3 Architecture)
+- **Vision Transformers and DINO Frameworks** *(Meta AI Research)*.
 
 ### Ultralytics YOLOv8
 - **Ultralytics YOLO** 
-  Jocher, G., Chaurasia, A., & Qiu, J. (2023). Ultralytics YOLO (Version 8.0.0) [Computer software]. 
+  Jocher, G., Chaurasia, A., & Qiu, J. (2023). Ultralytics YOLO [Computer software]. 
   [https://github.com/ultralytics/ultralytics](https://github.com/ultralytics/ultralytics)
-
----
-*Note: This repository is a modified fork of the original Ultralytics repository, specifically tailored for DINO model integration and aerial deployment scenarios.*

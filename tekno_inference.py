@@ -5,12 +5,6 @@ import numpy as np
 import argparse
 from ultralytics import YOLO
 
-# Pre-load DINOv2 into the environment so YOLO can successfully unpickle the backbone
-try:
-    torch.hub.load("facebookresearch/dinov2", "dinov2_vits14_reg", pretrained=False)
-except Exception:
-    pass
-
 def estimate_position(frame):
     """
     Placeholder for Task 2: Position Estimation (Teammate's method)

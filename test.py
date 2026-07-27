@@ -1,15 +1,10 @@
 import torch
 from ultralytics import YOLO
 
-# Select the model type you want to test: "dinov2" or "dinov3"
-MODEL_TYPE = "dinov3" 
-
 def test_model():
-    print(f"Initializing YOLOv8-{MODEL_TYPE.upper()} Model...")
-    yaml_config = f"yolov8-{MODEL_TYPE}.yaml"
-    
-    # DINOv2 needs multiples of 28. DINOv3 needs multiples of 32.
-    imgsz = 616 if MODEL_TYPE == "dinov2" else 640
+    print("Initializing YOLOv8-DINOv3 Model...")
+    yaml_config = "yolov8-dinov3.yaml"
+    imgsz = 640
     
     # Initialize the model with the custom YAML configuration
     model = YOLO(yaml_config)

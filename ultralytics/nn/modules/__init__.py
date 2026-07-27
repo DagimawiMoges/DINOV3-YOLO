@@ -17,7 +17,6 @@ Examples:
     >>> subprocess.run(f"onnxslim {f} {f} && open {f}", shell=True, check=True)  # pip install onnxslim
 """
 
-from .dinov2 import DINOv2
 from .dinov3 import DINOv3
 
 from .block import (
@@ -112,7 +111,6 @@ from .transformer import (
 
 __all__ = (
     "AIFI",
-    "DINOv2",
     "DINOv3",
     "C1",
     "C2",
