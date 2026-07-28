@@ -5,7 +5,7 @@ import torch.nn.functional as F
 
 class DINOv3(nn.Module):
     """
-    True DINOv3 (patch16, Meta AI, Aug 2025 release) backbone for YOLOv8.
+    DINOv3 (patch16, Meta AI, Aug 2025 release) backbone for YOLOv8.
     Implements Gram Anchoring and Multi-Scale Spatial Reshaping (P3, P4, P5).
 
     IMPORTANT: imgsz must be a multiple of 32 (e.g. 640, 672, 704...).
@@ -78,13 +78,12 @@ class DINOv3(nn.Module):
     def forward(self, x):
         B, C, H, W = x.shape
 
-        # Save original dimensions for patch16 emulation
-        H_orig, W_orig = H, W
-
-        # Auto-pad to multiples of 112 (LCM of 14 and 16) to ensure exact scaling 
-        # between patch14 processing and patch16 emulation without sub-pixel shifts.
-        pad_h = (112 - H % 112) % 112
-        pad_w = (112 - W % 112) % 112
+        # Auto-pad to a multiple of the native patch size so H/W divide the
+        # patch grid exactly. With imgsz already a multiple of 32 (and 32 a
+        # multiple of patch_size=16) this is normally a no-op; it only
+        # engages as a safety net for odd input sizes.
+        pad_h = (self.patch_size - H % self.patch_size) % self.patch_size
+        pad_w = (self.patch_size - W % self.patch_size) % self.patch_size
         if pad_h > 0 or pad_w > 0:
             x = F.pad(x, (0, pad_w, 0, pad_h))
             _, _, H, W = x.shape
@@ -138,21 +137,11 @@ class DINOv3(nn.Module):
         alpha = alpha.to(F_spatial.dtype).view(B, self.embed_dim, 1, 1)
         F_anchored = F_spatial * alpha
 
-        # Multi-Scale Projections — no interpolation needed, exact strides
-        p3 = self.p3_upsample(self.p3_proj(F_anchored))          # stride 7, exact
-        p4 = self.p4_proj(F_anchored)                             # stride 14, native
-        p5 = self.p5_downsample(self.p5_proj(F_anchored))         # stride 28, exact
-
-        # Fix the big offset: The old checkpoint was trained expecting patch16 strides (8, 16, 32).
-        # We must interpolate the patch14 features to match the patch16 spatial dimensions exactly!
-        # By interpolating the *padded* image sizes (which are multiples of 112), we guarantee perfect alignment.
-        p3 = F.interpolate(p3, size=(H // 8, W // 8), mode='bilinear', align_corners=False)
-        p4 = F.interpolate(p4, size=(H // 16, W // 16), mode='bilinear', align_corners=False)
-        p5 = F.interpolate(p5, size=(H // 32, W // 32), mode='bilinear', align_corners=False)
-
-        # Crop back to the original YOLO expected sizes (since H_orig, W_orig are multiples of 32 from LetterBox)
-        p3 = p3[:, :, :H_orig // 8, :W_orig // 8]
-        p4 = p4[:, :, :H_orig // 16, :W_orig // 16]
-        p5 = p5[:, :, :H_orig // 32, :W_orig // 32]
+        # Multi-Scale Projections — already exact, native strides (8, 16, 32);
+        # no interpolation or cropping needed since h_patches/w_patches were
+        # derived directly from self.patch_size above.
+        p3 = self.p3_upsample(self.p3_proj(F_anchored))   # stride 8
+        p4 = self.p4_proj(F_anchored)                      # stride 16, native
+        p5 = self.p5_downsample(self.p5_proj(F_anchored))  # stride 32
 
         return [p3, p4, p5]
